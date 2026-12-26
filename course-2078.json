@@ -2,7 +2,7 @@
   "schema": 1,
   "courseId": 2078,
   "repository": "LearningOS/2026a-arceos-zhanghuizhen1124",
-  "commit": "4f3e1265f8f4efb3706a68d23b7e77a11105a0a5",
+  "commit": "a33fd12bd64b8a7029db50df84d4ff1b1883e984",
   "score": 600,
   "totalScore": 600,
   "exercises": [
@@ -50,9 +50,9 @@
     }
   ],
   "student": "zhanghuizhen1124",
-  "runId": "51983967822",
+  "runId": "51991365525",
   "runAttempt": "1",
   "upload": {
-    "status": "accepted"
+    "status": "pending"
   }
 }
