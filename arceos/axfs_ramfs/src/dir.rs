@@ -165,6 +165,33 @@ impl VfsNodeOps for DirNode {
         }
     }
 
+    fn rename(&self, src: &str, dst: &str) -> VfsResult {
+        fn split(path: &str) -> (&str, &str) {
+            let path = path.trim_matches('/');
+            path.rsplit_once('/').unwrap_or(("", path))
+        }
+        let (src_parent, src_name) = split(src);
+        let (dst_parent, dst_name) = split(dst);
+        if src_parent != dst_parent || src_name.is_empty() || dst_name.is_empty()
+            || matches!(src_name, "." | "..") || matches!(dst_name, "." | "..") {
+            return Err(VfsError::InvalidInput);
+        }
+        let root = self.this.upgrade().ok_or(VfsError::NotFound)?;
+        let parent = if src_parent.is_empty() {
+            root as VfsNodeRef
+        } else {
+            root.lookup(src_parent)?
+        };
+        let dir = parent.as_any().downcast_ref::<DirNode>().ok_or(VfsError::NotADirectory)?;
+        let mut children = dir.children.write();
+        if !children.contains_key(src_name) { return Err(VfsError::NotFound); }
+        if src_name == dst_name { return Ok(()); }
+        if children.contains_key(dst_name) { return Err(VfsError::AlreadyExists); }
+        let node = children.remove(src_name).unwrap();
+        children.insert(dst_name.into(), node);
+        Ok(())
+    }
+
     axfs_vfs::impl_vfs_dir_default! {}
 }
 

@@ -131,16 +131,59 @@ fn handle_syscall(tf: &TrapFrame, syscall_num: usize) -> isize {
     ret
 }
 
-#[allow(unused_variables)]
 fn sys_mmap(
     addr: *mut usize,
     length: usize,
     prot: i32,
     flags: i32,
     fd: i32,
-    _offset: isize,
+    offset: isize,
 ) -> isize {
-    unimplemented!("no sys_mmap!");
+    syscall_body!(sys_mmap, {
+        use axhal::mem::{MemoryAddr, VirtAddr, PAGE_SIZE_4K};
+        use memory_addr::VirtAddrRange;
+        if length == 0 || offset < 0 || offset as usize % PAGE_SIZE_4K != 0 {
+            return Err(LinuxError::EINVAL);
+        }
+        let prot = MmapProt::from_bits(prot).ok_or(LinuxError::EINVAL)?;
+        let flags = MmapFlags::from_bits(flags).ok_or(LinuxError::EINVAL)?;
+        let size = length.checked_add(PAGE_SIZE_4K - 1).ok_or(LinuxError::EINVAL)?
+            & !(PAGE_SIZE_4K - 1);
+        let mut data = alloc::vec![0u8; size];
+        if !flags.contains(MmapFlags::MAP_ANONYMOUS) {
+            let file = api::get_file_like(fd)?;
+            let old = api::sys_lseek(fd, 0, 1);
+            if old < 0 || api::sys_lseek(fd, offset as _, 0) < 0 {
+                return Err(LinuxError::EINVAL);
+            }
+            let mut read = 0;
+            let result: Result<(), LinuxError> = (|| {
+                while read < length {
+                    let n = file.read(&mut data[read..length])?;
+                    if n == 0 { break; }
+                    read += n;
+                }
+                Ok(())
+            })();
+            api::sys_lseek(fd, old, 0);
+            result?;
+        }
+        let curr = current();
+        let mut space = curr.task_ext().aspace.lock();
+        let start = if addr.is_null() {
+            space.find_free_area(VirtAddr::from(0x1000_0000usize), size,
+                VirtAddrRange::from_start_size(space.base(), space.size()))
+                .ok_or(LinuxError::ENOMEM)?
+        } else {
+            VirtAddr::from(addr as usize)
+        };
+        if !start.is_aligned_4k() { return Err(LinuxError::EINVAL); }
+        let mut map_flags: MappingFlags = prot.into();
+        if map_flags.contains(MappingFlags::WRITE) { map_flags |= MappingFlags::READ; }
+        space.map_alloc(start, size, map_flags, true).map_err(|_| LinuxError::ENOMEM)?;
+        space.write(start, &data).map_err(|_| LinuxError::EFAULT)?;
+        Ok(start.as_usize() as isize)
+    })
 }
 
 fn sys_openat(dfd: c_int, fname: *const c_char, flags: c_int, mode: api::ctypes::mode_t) -> isize {
