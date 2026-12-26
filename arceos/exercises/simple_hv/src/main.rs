@@ -84,22 +84,19 @@ fn vmexit_handler(ctx: &mut VmCpuRegisters) -> bool {
         Trap::Exception(Exception::VirtualSupervisorEnvCall) => {
             let sbi_msg = SbiMessage::from_regs(ctx.guest_regs.gprs.a_regs()).ok();
             ax_println!("VmExit Reason: VSuperEcall: {:?}", sbi_msg);
-            if let Some(msg) = sbi_msg {
-                match msg {
-                    SbiMessage::Reset(_) => {
-                        let a0 = ctx.guest_regs.gprs.reg(A0);
-                        let a1 = ctx.guest_regs.gprs.reg(A1);
-                        ax_println!("a0 = {:#x}, a1 = {:#x}", a0, a1);
-                        assert_eq!(a0, 0x6688);
-                        assert_eq!(a1, 0x1234);
-                        ax_println!("Shutdown vm normally!");
-                        return true;
-                    },
-                    _ => todo!(),
-                }
-            } else {
-                panic!("bad sbi message! ");
+            if let Some(SbiMessage::Reset(_)) = sbi_msg {
+                let a0 = ctx.guest_regs.gprs.reg(A0);
+                let a1 = ctx.guest_regs.gprs.reg(A1);
+                ax_println!("a0 = {:#x}, a1 = {:#x}", a0, a1);
+                assert_eq!(a0, 0x6688);
+                assert_eq!(a1, 0x1234);
+                ax_println!("Shutdown vm normally!");
+                return true;
             }
+            // Unsupported SBI calls return an error and resume after ECALL.
+            ctx.guest_regs.gprs.set_reg(A0, sbi::SBI_ERR_NOT_SUPPORTED as usize);
+            ctx.guest_regs.gprs.set_reg(A1, 0);
+            ctx.guest_regs.sepc += 4;
         },
         Trap::Exception(Exception::IllegalInstruction) => {
             panic!("Bad instruction: {:#x} sepc: {:#x}",
